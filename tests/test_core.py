@@ -1,11 +1,9 @@
-"""Tests for statesman."""
+"""Tests for core functionality."""
 
 import time
 import pytest
 from statesman.core.base import Statesman, ManagedFile
-from statesman.models.state import FileState
 from statesman.utils.config_utils import hash_config_section
-from statesman.utils.file_utils import get_file_mtime, is_file_non_empty
 
 
 @pytest.fixture
@@ -13,34 +11,6 @@ def temp_dir(tmp_path):
     config = tmp_path / "config.yaml"
     config.write_text("workdir: work_dir\ntest: value")
     return tmp_path, config
-
-
-def test_file_state_validation(temp_dir):
-    tmp_path, config = temp_dir
-    time.sleep(0.01)  # Ensure file is created after config for mtime difference
-    file = tmp_path / "test.txt"
-    file.write_text("data")
-    state = FileState(path=file, newer_than=config)
-    assert state.path == file
-
-
-def test_file_state_validation_errors(tmp_path):
-    non_existent = tmp_path / "missing.txt"
-    with pytest.raises(ValueError, match="File does not exist"):
-        FileState(path=non_existent)
-
-    empty_file = tmp_path / "empty.txt"
-    empty_file.touch()
-    with pytest.raises(ValueError, match="File is empty"):
-        FileState(path=empty_file, non_empty=True)
-
-    old_file = tmp_path / "old.txt"
-    old_file.write_text("data")
-    time.sleep(1)
-    new_file = tmp_path / "new.txt"
-    new_file.write_text("data")
-    with pytest.raises(ValueError, match="File .* is not newer than"):
-        FileState(path=old_file, newer_than=new_file)
 
 
 def test_statesman_init(temp_dir):
@@ -56,38 +26,6 @@ def test_workdir_creation(tmp_path):
     sm = Statesman(str(config_path))
     assert sm.workdir.exists()
     assert sm.workdir.is_dir()
-
-
-def test_hash_config_section():
-    section = {"key": "value"}
-    hash1 = hash_config_section(section)
-    assert isinstance(hash1, str)
-    assert len(hash1) == 64  # SHA-256 hex
-    hash2 = hash_config_section(section)
-    assert hash1 == hash2
-    different = {"key": "different"}
-    assert hash_config_section(different) != hash1
-    # Test with nested dict
-    nested = {"a": {"b": 1, "c": 2}}
-    hash_nested = hash_config_section(nested)
-    # Same nested but different order
-    nested_reordered = {"a": {"c": 2, "b": 1}}
-    assert hash_config_section(nested_reordered) != hash_nested
-
-
-def test_file_utils(tmp_path):
-    empty = tmp_path / "empty.txt"
-    empty.touch()
-    assert not is_file_non_empty(empty)
-
-    non_empty = tmp_path / "non_empty.txt"
-    non_empty.write_text("data")
-    assert is_file_non_empty(non_empty)
-
-    missing = tmp_path / "missing.txt"
-    assert get_file_mtime(missing) == 0.0
-
-    assert get_file_mtime(non_empty) > 0
 
 
 class TestStep(Statesman):
@@ -327,9 +265,3 @@ def test_run_force_pre_clean(tmp_path):
 
     # Check that output was cleaned and then recreated
     assert output_path.read_text() == "executed"
-    # Since it was cleaned, and then executed, it should be "executed"
-    # But to verify cleaning, we can check if it was indeed cleaned by ensuring the content changed
-    # Since initial was "initial" and executed is "executed", it's overwritten
-    # To better test, perhaps check that it was cleaned by using a different approach
-    # But since _pre_clean removes the file, and _execute creates it, it's fine.
-    # For a stronger test, we can mock or check logs, but for simplicity, this is okay.
