@@ -1,6 +1,5 @@
 """Tests for utils."""
 
-import pytest
 from statesman.utils.config_utils import hash_config_section
 from statesman.utils.file_utils import get_file_mtime, is_file_non_empty
 

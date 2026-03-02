@@ -124,9 +124,7 @@ class Statesman:
                 self.config_path if mf.newer_than == "config" else mf.newer_than
             )
             try:
-                FileState(
-                    path=path, non_empty=mf.non_empty, newer_than=newer_than
-                )
+                FileState(path=path, non_empty=mf.non_empty, newer_than=newer_than)
                 self.logger.info(f"Input file '{path}' is valid.")
             except ValidationError as e:
                 self.logger.warning(f"Input file '{path}' invalid: {e}. Needs run.")
