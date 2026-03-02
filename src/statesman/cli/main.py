@@ -41,8 +41,7 @@ run_cmd = command(
             arg_type=str,
             required=True,
             sort_key=0,
-        ),
-        option(
+        ),n        option(
             flags=["--force", "-f"],
             help="Force run regardless of state checks",
             arg_type=bool,

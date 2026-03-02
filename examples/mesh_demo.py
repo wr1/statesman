@@ -62,7 +62,9 @@ if __name__ == "__main__":
 
     # Test with float change
     mesh_step.logger.info("Modifying float in mesh...")
-    modified_content = modified_content.replace("element_size: 0.10", "element_size: 0.11")
+    modified_content = modified_content.replace(
+        "element_size: 0.10", "element_size: 0.11"
+    )
     config_path.write_text(modified_content)
     mesh_step.config = mesh_step.load_config()
     mesh_step.logger.info("After modifying float, checking needs_run")

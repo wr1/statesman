@@ -2,8 +2,8 @@
 
 from pathlib import Path
 from typing import Any, Dict, List, Union
-
 import logging
+import shutil
 import ruamel.yaml as yaml
 from pydantic import BaseModel, ValidationError
 
@@ -18,7 +18,7 @@ class ManagedFile(BaseModel):
 
     name: str
     non_empty: bool = True
-    newer_than: Union[str, Path, None] = None  # Can be 'config' or a Path
+    newer_than: Union[str, Path, None] = None
 
 
 class Statesman:
@@ -87,6 +87,33 @@ class Statesman:
         )
         return changed
 
+    def _clean_path(self, path: Path) -> None:
+        """Safely delete a file or directory. Never deletes outside project root."""
+        project_root = self.config_path.parent.resolve()
+        resolved = path.resolve()
+
+        if not str(resolved).startswith(str(project_root)):
+            self.logger.error(f"Refusing to clean path outside project root: {path}")
+            return
+
+        if path.is_dir():
+            shutil.rmtree(path, ignore_errors=True)
+            self.logger.info(f"Force cleaned directory: {path}")
+        elif path.exists():
+            path.unlink()
+            self.logger.info(f"Force cleaned file: {path}")
+        else:
+            self.logger.debug(f"Path did not exist: {path}")
+
+    def _pre_clean(self, workdir: Path) -> None:
+        """Pre-clean previous outputs when force=True. Subclasses may override."""
+        self.logger.warning("Force mode: cleaning previous outputs for this step...")
+        for out_name in self.output_files:
+            # Handle both "dir/" and "file.txt" cases
+            clean_name = out_name.rstrip("/")
+            out_path = workdir / clean_name
+            self._clean_path(out_path)
+
     def needs_run(self) -> bool:
         """Determine if the step needs to be run based on inputs, outputs, and sections."""
         self.logger.info("Checking if step needs to run.")
@@ -107,17 +134,16 @@ class Statesman:
 
         # Check if any output is missing
         for out_name in self.output_files:
-            out_path = self.workdir / out_name
+            out_path = self.workdir / out_name.rstrip("/")
             if not out_path.exists() or out_path.stat().st_size == 0:
                 self.logger.warning(
-                    f"Output file '{out_path}' is missing or empty. Needs run."
+                    f"Output '{out_path}' is missing or empty. Needs run."
                 )
                 return True
-            self.logger.info(f"Output file '{out_path}' exists and is non-empty.")
 
         # Check if any input is newer than any output
         for out_name in self.output_files:
-            out_path = self.workdir / out_name
+            out_path = self.workdir / out_name.rstrip("/")
             out_mtime = get_file_mtime(out_path)
             for mf in self.input_files:
                 in_path = self.workdir / mf.name
@@ -140,28 +166,31 @@ class Statesman:
         return False
 
     def run(self, force: bool = False):
-        """Run the step if necessary or forced, and update states."""
+        """Run the step if necessary or forced. Automatically pre-cleans when force=True."""
         self.logger.info("Starting run check.")
+
+        if force:
+            self._pre_clean(self.workdir)
+
         if force or self.needs_run():
             self.logger.info("Step needs to run or is forced. Executing...")
-            # Compute current hashes before execution to capture the state that triggered the run
             current_hashes = {
                 section: hash_config_section(self.config.get(section, {}))
                 for section in self.dependent_sections
             }
             self._execute()
             self.logger.info("Execution completed.")
-            # Update states for dependent sections
             for section in self.dependent_sections:
                 self.save_state(section, current_hashes[section])
-            # Validate outputs after execution
+
+            # Validate outputs
             for out_name in self.output_files:
-                out_path = self.workdir / out_name
+                out_path = self.workdir / out_name.rstrip("/")
                 if not out_path.exists() or out_path.stat().st_size == 0:
                     error_msg = f"Output file '{out_path}' was not created properly."
                     self.logger.error(error_msg)
                     raise RuntimeError(error_msg)
-                self.logger.info(f"Output file '{out_path}' validated successfully.")
+                self.logger.info(f"Output validated: {out_path}")
         else:
             self.logger.info("Step does not need to run.")
 
